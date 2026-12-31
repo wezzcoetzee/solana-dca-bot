@@ -5,7 +5,7 @@ FROM oven/bun:latest
 WORKDIR /usr/src/app
 
 # Copy package files
-COPY bun.lockb package.json ./
+COPY bun.lock package.json ./
 
 # Copy prisma schema
 COPY prisma ./prisma
