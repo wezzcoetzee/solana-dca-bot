@@ -63,12 +63,11 @@ export default class JupiterSwapProvider implements ISwapProvider {
       },
     });
 
-    const swapTransactionBuf = Buffer.from(
-      swapResponse.swapTransaction,
-      "base64"
+    const swapTransactionBytes = new Uint8Array(
+      Buffer.from(swapResponse.swapTransaction, "base64")
     );
-    const swapTransaction = VersionedTransaction.deserialize(swapTransactionBuf);
-    swapTransaction.sign([this.wallet]);
+    const swapTransaction = VersionedTransaction.deserialize(swapTransactionBytes);
+    await swapTransaction.sign([this.wallet]);
 
     const signature = await this.connection.sendRawTransaction(
       swapTransaction.serialize(),

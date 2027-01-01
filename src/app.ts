@@ -30,7 +30,7 @@ const usdAmount = Number(process.env.USD_AMOUNT_BUY) || 5;
 const amountLamports = usdToUsdcLamports(usdAmount);
 const runSchedule = process.env.SCHEDULE || "0 0,12 * * *";
 
-const bot = new Bot();
+const bot = await Bot.createAsync();
 console.log("\x1b[33m===== Bot Wallet =====\x1b[0m");
 console.log(bot.publicKey.toString());
 console.log("Fund this wallet with SOL (for fees) and USDC (to swap)");
