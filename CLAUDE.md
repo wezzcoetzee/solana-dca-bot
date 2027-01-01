@@ -9,7 +9,7 @@ A Solana DCA (Dollar Cost Averaging) bot that automatically purchases tokens usi
 **Version**: 1.1.0 (defined in app.ts)
 **Runtime**: Bun (not Node.js)
 **Language**: TypeScript with strict mode
-**Database**: PostgreSQL via Prisma ORM
+**Database**: PostgreSQL 15+ via Prisma ORM 8
 
 ## Common Commands
 
@@ -23,8 +23,10 @@ bun test --watch           # Watch mode
 bun test <file-path>       # Single test file
 
 # Database operations
-bun run db:generate        # Generate Prisma client (run after schema changes)
-bun run db:push           # Push schema to database (creates/updates tables)
+bun run contract:emit      # Emit prisma/contract.json from schema.prisma (commit it)
+bun run migration:plan --name <change>  # Write a migration for a schema change
+bun run db:migrate         # Apply pending migrations
+bun run db:check           # Create, sign or verify the database (runs at container start)
 bun run db:studio         # Open Prisma Studio (database GUI)
 
 # Docker deployment
@@ -42,18 +44,20 @@ Set `LOCAL_TEST=true` in `.env` to trigger an immediate run on startup instead o
 
 ### After Schema Changes
 
-Always run both commands in sequence:
+Run these in sequence and commit everything under `prisma/`:
 
 ```bash
-bun run db:generate  # Generate TypeScript types
-bun run db:push      # Update database schema
+bun run contract:emit
+bun run migration:plan --name <change>
+bun run db:migrate
 ```
 
 ### Testing Philosophy
 
 - Tests use Bun's built-in test runner (not Jest)
 - Mock implementations follow interfaces defined in `src/interfaces/index.ts`
-- Tests are located in `tests/unit/` with mocks in `tests/mocks/`
+- Tests are located in `src/**/__tests__/` with mocks in `tests/mocks/`
+- Database tests run against a real PostgreSQL and are skipped unless `TEST_DATABASE_URL` is set (CI sets it)
 - Run tests after changes to calculator, database, or notification logic
 
 ## Architecture
@@ -85,7 +89,8 @@ This allows easy testing via mocks and clean separation of concerns.
 
 | Module | Purpose | External Dependencies |
 |--------|---------|----------------------|
-| `providers/database.ts` | Prisma/PostgreSQL wrapper | `@prisma/client`, `pg` |
+| `migrate.ts` | Start-up database check: creates, signs or verifies, and stops on drift | `prisma` CLI, `pg` |
+| `providers/database.ts` | Prisma/PostgreSQL wrapper | `@prisma/orm-postgres`, `pg` |
 | `providers/coingecko.ts` | Fetch token prices | CoinGecko API |
 | `providers/telegram.ts` | Send notifications | Telegram Bot API |
 | `utils/solana-bot.ts` | Jupiter swap + Solana transactions | `@jup-ag/api`, `@solana/web3.js` |
@@ -165,7 +170,8 @@ Optional variables:
 
 - Single `Transaction` model with fields: `id`, `date`, `wallet`, `amount`, `tokenPrice`, `symbol`
 - Indexed on `wallet` for efficient queries
-- Prisma migrations are push-based (no migration files)
+- `schema.prisma` uses Prisma 7 syntax and is read through `prisma7Schema` in `prisma.config.ts`
+- Migrations live in `prisma/migrations/`. The container never applies one to an existing database; run `db:migrate` yourself
 
 ### External API Dependencies
 

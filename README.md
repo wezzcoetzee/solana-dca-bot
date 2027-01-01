@@ -33,7 +33,7 @@ src/
 ├── interfaces/         # TypeScript interfaces (SOLID - DIP)
 │   └── index.ts        # ITransactionRepository, IPriceProvider, INotificationProvider, ISwapProvider
 ├── providers/          # External service integrations
-│   ├── database.ts     # Prisma/PostgreSQL repository
+│   ├── database.ts     # Prisma 8/PostgreSQL repository
 │   ├── coingecko.ts    # Price data provider
 │   ├── telegram.ts     # Notification provider
 │   └── jupiter.ts      # Jupiter swap provider
@@ -49,8 +49,11 @@ src/
 │   ├── logger.ts       # Uptime logging
 │   └── config.ts       # Static configuration
 ├── app.ts              # Application entry point
+├── migrate.ts          # Start-up database check
 prisma/
-└── schema.prisma       # Database schema
+├── schema.prisma       # Database schema (the contract source)
+├── contract.json       # Emitted contract the client reads (also contract.d.ts)
+└── migrations/         # Prisma 8 migrations
 tests/
 ├── unit/               # Unit tests
 └── mocks/              # Test mocks
@@ -69,7 +72,7 @@ tests/
 ## Prerequisites
 
 - [Bun](https://bun.sh) v1.0+
-- PostgreSQL 14+
+- PostgreSQL 15+
 - Solana wallet with SOL for gas
 
 ## Installation
@@ -82,11 +85,8 @@ cd dca-bot
 # Install dependencies
 bun install
 
-# Generate Prisma client
-bun run db:generate
-
-# Push schema to database
-bun run db:push
+# Create the tables, or sign a database that already has them
+bun run db:check
 ```
 
 ## Configuration
@@ -171,11 +171,13 @@ LOCAL_TEST=true bun run start
 ### Database Commands
 
 ```bash
-# Generate Prisma client after schema changes
-bun run db:generate
+# Create the tables in an empty database, or check an existing one
+bun run db:check
 
-# Push schema changes to database
-bun run db:push
+# After editing prisma/schema.prisma: emit, plan, apply, then commit prisma/
+bun run contract:emit
+bun run migration:plan --name <change>
+bun run db:migrate
 
 # Open Prisma Studio (database GUI)
 bun run db:studio
@@ -188,8 +190,10 @@ bun run db:studio
 | `bun run start`     | Start the bot             |
 | `bun run test`      | Run all tests             |
 | `bun run test:watch`| Run tests in watch mode   |
-| `bun run db:generate`| Generate Prisma client   |
-| `bun run db:push`   | Push schema to database   |
+| `bun run contract:emit`| Emit the Prisma contract from `schema.prisma` |
+| `bun run migration:plan`| Write a migration for a schema change |
+| `bun run db:check`  | Create, sign or verify the database (runs at container start) |
+| `bun run db:migrate`| Apply pending migrations  |
 | `bun run db:studio` | Open Prisma Studio        |
 
 ## Testing
@@ -202,6 +206,9 @@ bun test
 
 # Run tests in watch mode
 bun test --watch
+
+# Include the database tests (needs a throwaway PostgreSQL; each test creates and drops its own database)
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres bun test
 
 # Run specific test file
 bun test tests/unit/calculator.test.ts
@@ -263,15 +270,38 @@ If you prefer to use your own PostgreSQL instance:
 # Install dependencies
 bun install
 
-# Generate Prisma client
-bun run db:generate
-
-# Push schema to database
-bun run db:push
+# Create the tables, or sign a database that already has them
+bun run db:check
 
 # Start bot
 bun run start
 ```
+
+### Database Check at Start-up
+
+The container runs `bun run db:check` before the bot starts:
+
+| Database | What happens |
+|---|---|
+| Empty | The tables are created |
+| Unsigned, and an exact match for the schema | It is signed for Prisma 8; tables and rows are not touched |
+| Signed, and an exact match | Nothing |
+| Anything else (drift, or a schema change not migrated yet) | The bot does not start, and the database is not changed |
+
+Signing adds a `prisma` schema that holds Prisma's own records.
+
+#### Upgrading from a Prisma 7 version
+
+1. Back up the database:
+   `docker-compose exec postgres pg_dump -U postgres dca_bot > dca_bot.sql`
+2. Rebuild and restart: `docker-compose up -d --build`
+3. Check that `docker-compose logs dca-bot` shows `Database signed`, then `Starting DCA Bot...`.
+
+If the log lists schema differences instead, the database has drifted. Fix it by hand; do not run `prisma db update`, which changes the tables. The previous version still runs against a signed database, so you can roll back.
+
+#### Applying a later schema change
+
+`docker-compose run --rm --build --entrypoint "bun run db:migrate --no-advance-ref" dca-bot`, then start the bot.
 
 ### Docker Commands
 

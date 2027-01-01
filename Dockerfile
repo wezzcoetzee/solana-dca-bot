@@ -7,15 +7,12 @@ WORKDIR /usr/src/app
 # Copy package files
 COPY bun.lock package.json ./
 
-# Copy prisma schema
+# Copy Prisma contract and migrations
 COPY prisma ./prisma
 COPY prisma.config.ts ./
 
 # Install dependencies
 RUN bun install
-
-# Generate Prisma client
-RUN bunx prisma generate
 
 # Copy the rest of your application code
 COPY ./src ./src
