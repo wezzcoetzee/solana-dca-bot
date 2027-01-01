@@ -33,7 +33,7 @@ jobs:
         run: sudo apt-get install -y lcov
 
       - name: Report coverage
-        uses: zgosalvez/github-actions-report-lcov@v7
+        uses: zgosalvez/github-actions-report-lcov@v7.2.4
         if: github.event_name == 'pull_request'
         with:
           coverage-files: coverage/lcov.info
