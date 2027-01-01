@@ -1,17 +1,18 @@
-import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
-import pg from "pg";
+import postgres from "@prisma/orm-postgres/runtime";
+import { contractFromJson } from "@prisma/orm-postgres/static";
 import * as dotenv from "dotenv";
+import type { Contract } from "../../prisma/contract.d.ts";
+import contractJson from "../../prisma/contract.json" with { type: "json" };
 import type { ITransactionRepository, Transaction } from "../interfaces";
 
 dotenv.config();
 
-export default class DatabaseProvider implements ITransactionRepository {
-  private prisma: PrismaClient;
+function createClient(url: string) {
+  return postgres({ contract: contractFromJson<Contract>(contractJson), url });
+}
 
-  constructor(prisma: PrismaClient) {
-    this.prisma = prisma;
-  }
+export default class DatabaseProvider implements ITransactionRepository {
+  private constructor(private db: ReturnType<typeof createClient>) {}
 
   static async create(): Promise<DatabaseProvider> {
     const databaseUrl = process.env.DATABASE_URL;
@@ -19,12 +20,9 @@ export default class DatabaseProvider implements ITransactionRepository {
       throw new Error("DATABASE_URL environment variable is not set");
     }
 
-    const pool = new pg.Pool({ connectionString: databaseUrl });
-    const adapter = new PrismaPg(pool);
-    const prisma = new PrismaClient({ adapter });
-
-    await prisma.$connect();
-    return new DatabaseProvider(prisma);
+    const db = createClient(databaseUrl);
+    await db.connect();
+    return new DatabaseProvider(db);
   }
 
   async insertTransactionAsync(
@@ -33,33 +31,20 @@ export default class DatabaseProvider implements ITransactionRepository {
     tokenPrice: number,
     symbol: string
   ): Promise<void> {
-    await this.prisma.transaction.create({
-      data: {
-        wallet,
-        amount,
-        tokenPrice,
-        symbol,
-      },
+    await this.db.orm.public.Transaction.create({
+      wallet,
+      amount,
+      tokenPrice,
+      symbol,
     });
     console.log("Database: Transaction saved");
   }
 
   async getTransactionsAsync(wallet: string): Promise<Transaction[]> {
-    const transactions = await this.prisma.transaction.findMany({
-      where: { wallet },
-    });
-
-    return transactions.map((tx) => ({
-      id: tx.id,
-      date: tx.date,
-      wallet: tx.wallet,
-      amount: tx.amount,
-      tokenPrice: tx.tokenPrice,
-      symbol: tx.symbol,
-    }));
+    return await this.db.orm.public.Transaction.where({ wallet }).all();
   }
 
   async disconnect(): Promise<void> {
-    await this.prisma.$disconnect();
+    await this.db.close();
   }
 }
