@@ -19,10 +19,14 @@ export default class SolanaBot {
 
   publicKey: PublicKey;
 
-  constructor(swapProvider?: ISwapProvider) {
+  static async createAsync(swapProvider?: ISwapProvider): Promise<SolanaBot> {
     console.log("Bot is running...");
 
-    this.wallet = createBotWallet();
+    return new SolanaBot(await createBotWallet(), swapProvider);
+  }
+
+  private constructor(wallet: Keypair, swapProvider?: ISwapProvider) {
+    this.wallet = wallet;
     this.publicKey = this.wallet.publicKey;
 
     const rpcEndpoint = process.env.RPC_ENDPOINT || "";

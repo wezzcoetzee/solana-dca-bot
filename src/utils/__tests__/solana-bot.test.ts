@@ -6,13 +6,15 @@ import { MockSwapProvider } from "../../../tests/mocks";
 // Mock the solana utility functions
 const mockGetSolanaBalanceAsync = mock(() => Promise.resolve(0.5));
 const mockGetTokenBalanceAsync = mock(() => Promise.resolve(100));
-const mockCreateBotWallet = mock(() => ({
-  publicKey: new PublicKey("11111111111111111111111111111111"),
-  secretKey: new Uint8Array(64),
-}));
+const mockCreateBotWallet = mock(() =>
+  Promise.resolve({
+    publicKey: new PublicKey("11111111111111111111111111111111"),
+    secretKey: new Uint8Array(64),
+  })
+);
 
 // Mock the solana module
-const originalImport = await import("../solana");
+await import("../solana");
 mock.module("../solana", () => ({
   createBotWallet: mockCreateBotWallet,
   getSolanaBalanceAsync: mockGetSolanaBalanceAsync,
@@ -24,7 +26,7 @@ describe("SolanaBot", () => {
   let mockSwapProvider: MockSwapProvider;
   let originalEnv: NodeJS.ProcessEnv;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     originalEnv = { ...process.env };
 
     // Set required env vars
@@ -42,7 +44,7 @@ describe("SolanaBot", () => {
     mockSwapProvider = new MockSwapProvider();
 
     // Create bot with mock swap provider
-    bot = new SolanaBot(mockSwapProvider);
+    bot = await SolanaBot.createAsync(mockSwapProvider);
   });
 
   describe("constructor", () => {
@@ -60,7 +62,7 @@ describe("SolanaBot", () => {
     test("should use slippage from environment variable", async () => {
       // #given - custom slippage
       process.env.SLIPPAGE = "10";
-      const customBot = new SolanaBot(mockSwapProvider);
+      const customBot = await SolanaBot.createAsync(mockSwapProvider);
 
       // #when - perform swap to check slippage
       const buyToken = new PublicKey("So11111111111111111111111111111111111111112");
@@ -79,7 +81,7 @@ describe("SolanaBot", () => {
     test("should use default slippage when env variable not set", async () => {
       // #given - no slippage env var
       delete process.env.SLIPPAGE;
-      const customBot = new SolanaBot(mockSwapProvider);
+      const customBot = await SolanaBot.createAsync(mockSwapProvider);
 
       // #when
       const buyToken = new PublicKey("So11111111111111111111111111111111111111112");
