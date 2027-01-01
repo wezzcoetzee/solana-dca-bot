@@ -69,7 +69,7 @@ describe("SolanaBot", () => {
       const sellToken = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
       const destWallet = new PublicKey("11111111111111111111111111111111");
 
-      await customBot.buyAndTransferAsync(buyToken, sellToken, 5000000, destWallet);
+      await customBot.buyAndTransferAsync(buyToken, sellToken, 5000000, destWallet, () => {});
 
       // #then - check slippage in swap call
       expect(mockSwapProvider.swapCalls[0].slippageBps).toBe(10);
@@ -88,7 +88,7 @@ describe("SolanaBot", () => {
       const sellToken = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
       const destWallet = new PublicKey("11111111111111111111111111111111");
 
-      await customBot.buyAndTransferAsync(buyToken, sellToken, 5000000, destWallet);
+      await customBot.buyAndTransferAsync(buyToken, sellToken, 5000000, destWallet, () => {});
 
       // #then - default is 4
       expect(mockSwapProvider.swapCalls[0].slippageBps).toBe(4);
@@ -114,7 +114,8 @@ describe("SolanaBot", () => {
         buyToken,
         sellToken,
         amount,
-        destWallet
+        destWallet,
+        () => {}
       );
 
       // #then
@@ -141,7 +142,7 @@ describe("SolanaBot", () => {
       const destWallet = new PublicKey("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM");
 
       // #when
-      await bot.buyAndTransferAsync(buyToken, sellToken, amount, destWallet);
+      await bot.buyAndTransferAsync(buyToken, sellToken, amount, destWallet, () => {});
 
       // #then
       const call = mockSwapProvider.swapCalls[0];
@@ -166,7 +167,7 @@ describe("SolanaBot", () => {
 
       // #when / #then
       await expect(
-        bot.buyAndTransferAsync(buyToken, sellToken, amount, destWallet)
+        bot.buyAndTransferAsync(buyToken, sellToken, amount, destWallet, () => {})
       ).rejects.toThrow("Insufficient liquidity");
 
       // cleanup
@@ -187,7 +188,8 @@ describe("SolanaBot", () => {
         buyToken,
         sellToken,
         smallAmount,
-        destWallet
+        destWallet,
+        () => {}
       );
 
       // #then
@@ -212,7 +214,8 @@ describe("SolanaBot", () => {
         buyToken,
         sellToken,
         largeAmount,
-        destWallet
+        destWallet,
+        () => {}
       );
 
       // #then

@@ -8,7 +8,9 @@ export interface Transaction {
 }
 
 export interface ITransactionRepository {
+  /** Saving the same signature twice keeps one row, so a failed save can be retried. */
   insertTransactionAsync(
+    signature: string,
     wallet: string,
     amount: number,
     tokenPrice: number,
@@ -59,11 +61,16 @@ export interface SwapResult {
 }
 
 export interface ISwapProvider {
+  /**
+   * Rejects only when nothing was bought and nothing that was sent can still
+   * land, so the caller may try again. Calls `onUnresolved` if that stays unknown for long.
+   */
   executeSwapAsync(
     inputMint: string,
     outputMint: string,
     amount: number,
     destinationWallet: string,
-    slippageBps: number
+    slippageBps: number,
+    onUnresolved: (signature: string) => void
   ): Promise<SwapResult>;
 }

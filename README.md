@@ -41,6 +41,7 @@ src/
 │   ├── calculator.ts   # ROI/stats calculations
 │   ├── notify.ts       # Notification dispatcher
 │   ├── message-formatter.ts  # Message formatting logic
+│   ├── bot-run.ts      # One scheduled run: buy once, then record and report
 │   ├── solana-bot.ts   # Solana trading orchestrator
 │   ├── solana.ts       # Solana wallet utilities
 │   ├── token-utils.ts  # Token conversion utilities

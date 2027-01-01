@@ -36,10 +36,10 @@ describe("DatabaseProvider", () => {
   });
 
   describe.skipIf(!testServerUrl)("against PostgreSQL", () => {
-    test("stores doubles without losing precision and fills id and date", async () => {
+    test("stores doubles without losing precision, with the signature as id, and fills date", async () => {
       await withProvider(async (provider, url) => {
         const start = Date.now();
-        await provider.insertTransactionAsync("wallet1", 0.1 + 0.2, 97123.4567890123, "cbBTC");
+        await provider.insertTransactionAsync("sig1", "wallet1", 0.1 + 0.2, 97123.4567890123, "cbBTC");
 
         const [row] = await query<Record<string, string>>(
           url,
@@ -50,7 +50,7 @@ describe("DatabaseProvider", () => {
           token_price: "97123.4567890123",
           symbol: "cbBTC",
         });
-        expect(row.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        expect(row.id).toBe("sig1");
         expect(Number(row.age)).toBeLessThan(10_000);
       });
     });
@@ -85,18 +85,27 @@ describe("DatabaseProvider", () => {
 
     test("handles multiple inserts", async () => {
       await withProvider(async (provider) => {
-        await provider.insertTransactionAsync("wallet1", 100, 50000, "BTC");
-        await provider.insertTransactionAsync("wallet1", 200, 55000, "ETH");
+        await provider.insertTransactionAsync("sig1", "wallet1", 100, 50000, "BTC");
+        await provider.insertTransactionAsync("sig2", "wallet1", 200, 55000, "ETH");
 
         const amounts = (await provider.getTransactionsAsync("wallet1")).map((t) => t.amount);
         expect(amounts.sort()).toEqual([100, 200]);
       });
     });
 
+    test("keeps one row when a save is repeated", async () => {
+      await withProvider(async (provider) => {
+        await provider.insertTransactionAsync("sig1", "wallet1", 100, 50000, "BTC");
+        await provider.insertTransactionAsync("sig1", "wallet1", 100, 50000, "BTC");
+
+        expect(await provider.getTransactionsAsync("wallet1")).toHaveLength(1);
+      });
+    });
+
     test("rejects when the database rejects the row", async () => {
       await withProvider(async (provider) => {
         await expect(
-          provider.insertTransactionAsync("wallet1", 1, 1, "a symbol that is too long")
+          provider.insertTransactionAsync("sig1", "wallet1", 1, 1, "a symbol that is too long")
         ).rejects.toThrow();
       });
     });

@@ -76,7 +76,7 @@ This allows easy testing via mocks and clean separation of concerns.
 
 ### Data Flow
 
-1. **Scheduler** (`app.ts`): Cron job triggers `run()` function
+1. **Scheduler** (`app.ts`): Cron job triggers the run built by `createBotRun` (`bot-run.ts`)
 2. **Bot** (`solana-bot.ts`):
    - Gets quote from Jupiter API
    - Executes swap transaction on Solana
@@ -93,6 +93,7 @@ This allows easy testing via mocks and clean separation of concerns.
 | `providers/database.ts` | Prisma/PostgreSQL wrapper | `@prisma/orm-postgres`, `pg` |
 | `providers/coingecko.ts` | Fetch token prices | CoinGecko API |
 | `providers/telegram.ts` | Send notifications | Telegram Bot API |
+| `utils/bot-run.ts` | One scheduled run: buy once, then record and report | None (pure logic) |
 | `utils/solana-bot.ts` | Jupiter swap + Solana transactions | `@jup-ag/api`, `@solana/web3.js` |
 | `utils/calculator.ts` | ROI/stats computations | None (pure logic) |
 | `utils/notify.ts` | Message formatting | None (pure logic) |
@@ -114,13 +115,16 @@ This allows easy testing via mocks and clean separation of concerns.
 1. Check destination wallet has token account for target token (fails if missing)
 2. Get quote from Jupiter with slippage tolerance
 3. Execute swap with `destinationTokenAccount` parameter to send directly to cold wallet
-4. Confirm transaction before proceeding
+4. Poll the chain until the transaction landed, failed or expired. An error while sending or checking proves nothing, so it never ends the wait
+5. `executeSwapAsync` throws only when nothing was bought and nothing can still land. Retrying relies on this, so keep it true
 
-**Retry Logic** (`app.ts`):
+**Retry Logic** (`utils/bot-run.ts`):
 
-- Max 5 retries on failure with 10-second delay between attempts
-- Retries reset to 0 after successful run
-- After max retries, logs error and waits for next scheduled run
+- At most one successful swap per scheduled run
+- The swap, price, database, balances and Telegram steps each get up to 5 attempts, 10 seconds apart. Nothing after the swap can repeat it
+- A swap still unresolved after 5 minutes sends one Telegram alert. The bot keeps checking and buys nothing until it is clear
+- A run is skipped while the previous one is still going
+- If the record cannot be saved, the log and Telegram get the values to enter by hand
 
 **Token Configuration**:
 
@@ -169,6 +173,7 @@ Optional variables:
 ### Database Schema
 
 - Single `Transaction` model with fields: `id`, `date`, `wallet`, `amount`, `tokenPrice`, `symbol`
+- `id` is the swap signature (older rows have a UUID), so saving a purchase twice keeps one row
 - Indexed on `wallet` for efficient queries
 - `schema.prisma` uses Prisma 7 syntax and is read through `prisma7Schema` in `prisma.config.ts`
 - Migrations live in `prisma/migrations/`. The container never applies one to an existing database; run `db:migrate` yourself

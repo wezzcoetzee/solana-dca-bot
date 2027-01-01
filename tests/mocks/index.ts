@@ -11,12 +11,14 @@ export class MockTransactionRepository implements ITransactionRepository {
   private transactions: Transaction[] = [];
 
   async insertTransactionAsync(
+    signature: string,
     wallet: string,
     amount: number,
     tokenPrice: number,
     symbol: string
   ): Promise<void> {
     this.transactions.push({
+      id: signature,
       date: new Date(),
       wallet,
       amount,

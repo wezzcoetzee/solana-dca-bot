@@ -1,24 +1,14 @@
 import { describe, expect, test, mock } from "bun:test";
-import { Keypair, PublicKey, type Connection } from "@solana/web3.js";
-import bip39 from "bip39";
-import { derivePath } from "ed25519-hd-key";
+import { PublicKey, type Connection } from "@solana/web3.js";
+import bs58 from "bs58";
+import { testWallet, UNSIGNED_TX } from "../../../tests/fake-chain";
 import JupiterSwapProvider from "../jupiter";
 
-// Public BIP39 test vector; never holds funds.
-const TEST_MNEMONIC =
-  "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-
-// Unsigned v0 transfer transaction from the test wallet (fixed blockhash).
-const UNSIGNED_TX =
-  "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQABA/A2J2JGp1ud4zSe1CsV4jL2UY/CD1/NTx1k6B+b0lj3fowIh2C/3h3dzzLBfyCbgkLuUqrxMfrNiNDqLG0LBvIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOMy2vkvq+zotj/3pEAF5f39mvoVh1a2HFqV+QSzuNCBAQICAAEMAgAAADkwAAAAAAAAAA==";
-// The same transaction signed by @solana/web3.js v1 with the test wallet.
+// UNSIGNED_TX signed by @solana/web3.js v1 with the test wallet.
 const SIGNED_TX_V1 =
   "Af4Flx7eu/lEC5x0HaF1v4HlILyRuC3gsbC+A3RBW5tasSALSx4itGtfWiq452ldmaWHwOlymkG29a+O9lB4kQiAAQABA/A2J2JGp1ud4zSe1CsV4jL2UY/CD1/NTx1k6B+b0lj3fowIh2C/3h3dzzLBfyCbgkLuUqrxMfrNiNDqLG0LBvIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOMy2vkvq+zotj/3pEAF5f39mvoVh1a2HFqV+QSzuNCBAQICAAEMAgAAADkwAAAAAAAAAA==";
 
-async function testWallet(): Promise<Keypair> {
-  const seed = bip39.mnemonicToSeedSync(TEST_MNEMONIC).toString("hex");
-  return Keypair.fromSeed(derivePath("m/44'/501'/0'/0'", seed).key);
-}
+const SIGNATURE = bs58.encode(Buffer.from(SIGNED_TX_V1, "base64").subarray(1, 65));
 
 describe("JupiterSwapProvider", () => {
   test("should sign the swap transaction before sending it", async () => {
@@ -37,10 +27,17 @@ describe("JupiterSwapProvider", () => {
         })
       ),
       sendRawTransaction,
-      confirmTransaction: mock(() => Promise.resolve({ value: { err: null } })),
+      getEpochInfo: () => Promise.resolve({ absoluteSlot: 1n, blockHeight: 1n }),
+      getSignatureStatus: () =>
+        Promise.resolve({
+          context: { slot: 1n },
+          value: { err: null, confirmationStatus: "confirmed" },
+        }),
     } as unknown as Connection;
     const provider = new JupiterSwapProvider(connection, wallet, "test-key");
-    const swapPost = mock(() => Promise.resolve({ swapTransaction: UNSIGNED_TX }));
+    const swapPost = mock(() =>
+      Promise.resolve({ swapTransaction: UNSIGNED_TX, lastValidBlockHeight: 151 })
+    );
     Object.assign(provider, {
       jupiterApi: {
         quoteGet: () => Promise.resolve({ outAmount: "777" }),
@@ -54,11 +51,12 @@ describe("JupiterSwapProvider", () => {
       "3NZ9JMVBmGAqocybic2c8LQCKQaFPnRZbF3HSKc7Wbx8",
       1000,
       "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
-      50
+      50,
+      () => {}
     );
 
     // #then
-    expect(result).toEqual({ outAmount: "777", signature: "SIG" });
+    expect(result).toEqual({ outAmount: "777", signature: SIGNATURE });
     expect(swapPost.mock.calls[0]).toMatchObject([
       {
         swapRequest: {

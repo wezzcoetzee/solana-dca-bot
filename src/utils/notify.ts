@@ -8,4 +8,8 @@ export default class Notify {
     const message = formatNotificationMessage(notification);
     await this.notificationProvider.sendMessage(message);
   }
+
+  async alertAsync(message: string): Promise<void> {
+    await this.notificationProvider.sendMessage(`⚠️ ${message}`);
+  }
 }
