@@ -26,17 +26,16 @@ export default class DatabaseProvider implements ITransactionRepository {
   }
 
   async insertTransactionAsync(
+    signature: string,
     wallet: string,
     amount: number,
     tokenPrice: number,
     symbol: string
   ): Promise<void> {
-    await this.db.orm.public.Transaction.create({
-      wallet,
-      amount,
-      tokenPrice,
-      symbol,
-    });
+    await this.db.orm.public.Transaction.createAll(
+      [{ id: signature, wallet, amount, tokenPrice, symbol }],
+      { onConflict: "skip", conflictOn: ["id"] }
+    );
     console.log("Database: Transaction saved");
   }
 

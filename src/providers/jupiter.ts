@@ -5,8 +5,12 @@ import {
   VersionedTransaction,
 } from "@solana/web3.js";
 import { createJupiterApiClient } from "@jup-ag/api";
+import { sleep } from "bun";
+import bs58 from "bs58";
 import type { ISwapProvider, SwapResult } from "../interfaces";
 import { Config } from "../utils/config";
+
+const BLOCKHASH_LIFETIME_BLOCKS = 150n;
 
 export default class JupiterSwapProvider implements ISwapProvider {
   private jupiterApi: ReturnType<typeof createJupiterApiClient>;
@@ -14,7 +18,8 @@ export default class JupiterSwapProvider implements ISwapProvider {
   constructor(
     private connection: Connection,
     private wallet: Keypair,
-    apiKey: string
+    apiKey: string,
+    private timing = { pollMs: 2_000, unresolvedAlertMs: 5 * 60_000 }
   ) {
     this.jupiterApi = createJupiterApiClient({
       basePath: "https://public.jupiterapi.com",
@@ -27,7 +32,8 @@ export default class JupiterSwapProvider implements ISwapProvider {
     outputMint: string,
     amount: number,
     destinationWallet: string,
-    slippageBps: number
+    slippageBps: number,
+    onUnresolved: (signature: string) => void
   ): Promise<SwapResult> {
     const quote = await this.jupiterApi.quoteGet({
       inputMint,
@@ -69,19 +75,33 @@ export default class JupiterSwapProvider implements ISwapProvider {
     const swapTransaction = VersionedTransaction.deserialize(swapTransactionBytes);
     await swapTransaction.sign([this.wallet]);
 
-    const signature = await this.connection.sendRawTransaction(
-      swapTransaction.serialize(),
-      { skipPreflight: false }
-    );
-    console.log(`✅ Swap transaction sent: ${signature}`);
+    const signature = bs58.encode(swapTransaction.signatures[0]);
 
-    const confirmation = await this.connection.confirmTransaction(
-      signature,
-      "confirmed"
-    );
+    // Jupiter's expiry height comes from another node. A blockhash that exists
+    // now cannot outlive this bound, so a wrong value there cannot end the wait early.
+    const { blockHeight } = await this.connection.getEpochInfo("confirmed");
+    const ownBound = blockHeight + BLOCKHASH_LIFETIME_BLOCKS;
+    const jupiterBound = BigInt(swapResponse.lastValidBlockHeight);
+    const lastValidBlockHeight = jupiterBound > ownBound ? jupiterBound : ownBound;
 
-    if (confirmation.value.err) {
-      throw new Error("Swap transaction failed to confirm");
+    const alertTimer = setTimeout(
+      () => onUnresolved(signature),
+      this.timing.unresolvedAlertMs
+    );
+    try {
+      console.log(`Sending swap transaction: ${signature}`);
+      try {
+        await this.connection.sendRawTransaction(swapTransaction.serialize(), {
+          skipPreflight: false,
+        });
+      } catch (error) {
+        // An error is no proof that nothing was sent: the answer can get lost, and
+        // RPC services pass a transaction to several nodes. Only the chain knows.
+        console.error(`Sending ${signature} failed, checking if it landed anyway:`, error);
+      }
+      await this.waitUntilLandedAsync(signature, lastValidBlockHeight);
+    } finally {
+      clearTimeout(alertTimer);
     }
 
     console.log(
@@ -89,5 +109,54 @@ export default class JupiterSwapProvider implements ISwapProvider {
     );
 
     return { outAmount: quote.outAmount, signature };
+  }
+
+  /**
+   * Returns once the transaction succeeded, and throws only once it is known to
+   * have failed or expired. While neither is known it keeps asking, because
+   * the caller may buy again after an error.
+   */
+  private async waitUntilLandedAsync(
+    signature: string,
+    lastValidBlockHeight: bigint
+  ): Promise<void> {
+    for (;;) {
+      const outcome = await this.getOutcomeAsync(signature, lastValidBlockHeight).catch(
+        (error) => {
+          console.error(`Could not check swap ${signature}, trying again:`, error);
+          return "unknown" as const;
+        }
+      );
+      if (outcome === "landed") return;
+      if (outcome !== "unknown") throw new Error(`Swap ${signature} ${outcome}`);
+      await sleep(this.timing.pollMs);
+    }
+  }
+
+  private async getOutcomeAsync(
+    signature: string,
+    lastValidBlockHeight: bigint
+  ): Promise<"landed" | "failed on chain" | "expired" | "unknown"> {
+    // Read the height first, so that a missing status is newer than the height.
+    const finalized = await this.connection.getEpochInfo("finalized");
+    const { context, value: status } = await this.connection.getSignatureStatus(
+      signature,
+      { searchTransactionHistory: true }
+    );
+
+    if (
+      status?.confirmationStatus === "confirmed" ||
+      status?.confirmationStatus === "finalized"
+    ) {
+      return status.err ? "failed on chain" : "landed";
+    }
+
+    // A load-balanced RPC can answer the two calls from different nodes, and a
+    // node that lags behind has simply not seen the transaction yet.
+    const isStatusCurrent = BigInt(context.slot) >= finalized.absoluteSlot;
+    if (!status && isStatusCurrent && finalized.blockHeight > lastValidBlockHeight) {
+      return "expired";
+    }
+    return "unknown";
   }
 }

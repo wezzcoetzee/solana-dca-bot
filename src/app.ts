@@ -8,8 +8,7 @@ import { uptimeLogger } from "./utils/logger";
 import Bot from "./utils/solana-bot";
 import Notify from "./utils/notify";
 import Calculator from "./utils/calculator";
-import { usdToUsdcLamports } from "./utils/token-utils";
-import { withRetry } from "./utils/retry";
+import { createBotRun } from "./utils/bot-run";
 
 dotenv.config();
 
@@ -27,7 +26,6 @@ const targetTokenSymbol = process.env.TARGET_TOKEN_SYMBOL || "TOKEN";
 const targetTokenDecimals = Number(process.env.TARGET_TOKEN_DECIMALS) || 8;
 const targetTokenCoingeckoId = process.env.TARGET_TOKEN_COINGECKO_ID || "bitcoin";
 const usdAmount = Number(process.env.USD_AMOUNT_BUY) || 5;
-const amountLamports = usdToUsdcLamports(usdAmount);
 const runSchedule = process.env.SCHEDULE || "0 0,12 * * *";
 
 const bot = await Bot.createAsync();
@@ -49,78 +47,20 @@ console.log('LOCAL_TEST:', process.env.LOCAL_TEST);
 console.log('--------------------------------');
 
 const databaseProvider = await DatabaseProvider.create();
-const coingecko = new CoinGeckoProvider();
-const notify = new Notify(new TelegramProvider());
-const calculator = new Calculator(databaseProvider);
-
-const MAX_RETRIES = 5;
-const RETRY_DELAY_MS = 10000;
-
-async function executeBotRun(): Promise<void> {
-  console.log(`🤖 Bot running with wallet: ${bot.publicKey.toString()}`);
-
-  const { outAmount, swapTxSignature } = await bot.buyAndTransferAsync(
-    buyingTokenAddress,
-    sellingTokenAddress,
-    amountLamports,
-    destinationWallet
-  );
-
-  const price = await coingecko.getPriceAsync(targetTokenCoingeckoId);
-
-  await databaseProvider.insertTransactionAsync(
-    destinationWallet.toString(),
-    usdAmount,
-    price,
-    targetTokenSymbol
-  );
-
-  const { amountPurchased, gasTokenBalance, sellTokenBalance, buyTokenBalance } =
-    await bot.getWalletBalancesAsync(
-      destinationWallet,
-      sellingTokenAddress,
-      buyingTokenAddress,
-      outAmount,
-      targetTokenDecimals
-    );
-
-  const botStats = await calculator.determineBotStatsAsync(
-    destinationWallet.toString(),
-    buyTokenBalance,
-    price
-  );
-
-  await notify.notifyAsync({
-    transaction: {
-      amountPurchased,
-      tokenPrice: price,
-      transactionSignature: swapTxSignature,
-      usdAmountPurchased: usdAmount,
-      tokenSymbol: targetTokenSymbol,
-    },
-    balances: {
-      gasTokenBalance,
-      sellTokenBalance,
-      buyTokenBalance,
-    },
-    stats: botStats,
-  });
-
-  console.log("🤖 Bot run completed successfully");
-}
-
-async function run(): Promise<void> {
-  try {
-    await withRetry(executeBotRun, {
-      maxAttempts: MAX_RETRIES,
-      delayMs: RETRY_DELAY_MS,
-      onRetry: (attempt) => console.log(`Retrying attempt ${attempt}`),
-    });
-  } catch (error) {
-    console.error(`🤖 Bot run failed after ${MAX_RETRIES} retries:`);
-    console.error(error);
-  }
-}
+const run = createBotRun({
+  bot,
+  prices: new CoinGeckoProvider(),
+  repository: databaseProvider,
+  calculator: new Calculator(databaseProvider),
+  notify: new Notify(new TelegramProvider()),
+  destinationWallet,
+  buyingTokenAddress,
+  sellingTokenAddress,
+  usdAmount,
+  tokenSymbol: targetTokenSymbol,
+  tokenDecimals: targetTokenDecimals,
+  tokenCoingeckoId: targetTokenCoingeckoId,
+});
 
 const localTest = process.env.LOCAL_TEST === "true";
 

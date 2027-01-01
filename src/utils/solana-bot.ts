@@ -51,14 +51,16 @@ export default class SolanaBot {
     buying: PublicKey,
     selling: PublicKey,
     amount: number,
-    destinationWallet: PublicKey
+    destinationWallet: PublicKey,
+    onUnresolved: (signature: string) => void
   ) {
     const result = await this.swapProvider.executeSwapAsync(
       selling.toString(),
       buying.toString(),
       amount,
       destinationWallet.toString(),
-      this.slippage
+      this.slippage,
+      onUnresolved
     );
 
     return { outAmount: result.outAmount, swapTxSignature: result.signature };
