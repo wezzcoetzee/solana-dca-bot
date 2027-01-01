@@ -16,7 +16,7 @@
     "*.{ts,tsx}": "eslint --fix"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.2",
+    "@eslint/js": "^10.0.1",
     "@types/bun": "latest",
     "@types/node-schedule": "^2.1.8",
     "@types/pg": "^8.23.1",
